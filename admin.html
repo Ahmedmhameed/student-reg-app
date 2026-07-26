@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+  <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+  <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+  <style>
+    .stat-card { transition: transform 0.2s; }
+    .stat-card:hover { transform: translateY(-2px); }
+    .tab-btn.active { background-color: #2563eb; color: white; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <!-- Header -->
+  <nav class="bg-blue-700 text-white p-4 shadow-md">
+    <div class="max-w-7xl mx-auto flex justify-between items-center">
+      <div class="flex items-center gap-3">
+        <h1 class="font-bold text-xl">Admin Dashboard</h1>
+        <span class="bg-blue-600 text-xs px-2 py-1 rounded" id="liveIndicator">● Live</span>
+      </div>
+      <button onclick="logout()" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm transition">Logout</button>
+    </div>
+  </nav>
+
+  <div class="max-w-7xl mx-auto p-4 space-y-6">
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="stat-card bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <p class="text-sm text-gray-500 font-medium">Total Students</p>
+        <p class="text-3xl font-bold text-blue-600 mt-1" id="totalStudents">0</p>
+      </div>
+      <div class="stat-card bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <p class="text-sm text-gray-500 font-medium">Today's Registrations</p>
+        <p class="text-3xl font-bold text-green-600 mt-1" id="todayRegistrations">0</p>
+      </div>
+      <div class="stat-card bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <p class="text-sm text-gray-500 font-medium">Active Volunteers</p>
+        <p class="text-3xl font-bold text-purple-600 mt-1" id="activeVolunteers">0</p>
+      </div>
+      <div class="stat-card bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <p class="text-sm text-gray-500 font-medium">Unique Majors</p>
+        <p class="text-3xl font-bold text-orange-600 mt-1" id="uniqueMajors">0</p>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <h3 class="font-bold text-gray-700 mb-4 text-sm uppercase tracking-wide">Students by Major</h3>
+        <canvas id="majorChart" height="200"></canvas>
+      </div>
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+        <h3 class="font-bold text-gray-700 mb-4 text-sm uppercase tracking-wide">Top Volunteers</h3>
+        <canvas id="volunteerChart" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div class="flex border-b border-gray-200 bg-gray-50">
+        <button onclick="switchTab('students')" id="tab-students" class="tab-btn active flex-1 py-3 px-4 text-sm font-semibold text-gray-600 hover:text-gray-800 transition">Registrations</button>
+        <button onclick="switchTab('volunteers')" id="tab-volunteers" class="tab-btn flex-1 py-3 px-4 text-sm font-semibold text-gray-600 hover:text-gray-800 transition">Volunteers</button>
+      </div>
+
+      <!-- Students Tab -->
+      <div id="content-students" class="tab-content active p-5">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+          <h2 class="font-bold text-lg text-gray-800">All Registrations</h2>
+          <div class="flex gap-2">
+            <input type="text" id="searchInput" placeholder="Search..." class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button onclick="exportData()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+              Export Excel
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table id="studentsTable" class="w-full text-sm">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">University #</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Full Name</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Major</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Group</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Volunteer</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Date</th>
+              </tr>
+            </thead>
+            <tbody id="studentsBody" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Volunteers Tab -->
+      <div id="content-volunteers" class="tab-content p-5">
+        <div class="mb-5 p-4 bg-gray-50 rounded-lg border border-gray-200">
+          <h3 class="font-bold text-gray-700 mb-3 text-sm">Create New Volunteer</h3>
+          <form id="createVolForm" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <input type="text" id="vName" placeholder="Full Name" required class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <input type="text" id="vUsername" placeholder="Username" required autocomplete="off" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <input type="password" id="vPassword" placeholder="Password" required class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded-lg text-sm transition">Create Account</button>
+          </form>
+          <p class="text-xs text-gray-500 mt-2">Volunteers will log in using the username and password you set above.</p>
+        </div>
+
+        <h3 class="font-bold text-gray-700 mb-3 text-sm">Manage Volunteers</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Name</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Username</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Status</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Created</th>
+                <th class="text-left px-3 py-2 font-semibold text-gray-600">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="volunteersBody" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script>
+    let studentsData = [];
+    let volunteersData = [];
+    let majorChartInst = null;
+    let volChartInst = null;
+
+    // ─── Init ───
+    (async () => {
+      const profile = await requireAuth();
+      if (!profile || profile.role !== 'admin') {
+        window.location.href = 'index.html';
+        return;
+      }
+      await loadAllData();
+      setupRealtime();
+    })();
+
+    // ─── Load Everything ───
+    async function loadAllData() {
+      await Promise.all([loadStudents(), loadVolunteers()]);
+      updateStats();
+    }
+
+    // ─── Students ───
+    async function loadStudents() {
+      const { data, error } = await supabase
+        .from('students')
+        .select(`
+          *,
+          volunteer:profiles(name, username)
+        `)
+        .order('created_at', { ascending: false });
+
+      if (error) { console.error(error); return; }
+      studentsData = data || [];
+      renderStudentsTable();
+    }
+
+    function renderStudentsTable() {
+      const tbody = document.getElementById('studentsBody');
+      tbody.innerHTML = studentsData.map(s => `
+        <tr class="hover:bg-gray-50">
+          <td class="px-3 py-2 font-medium text-gray-900">${s.university_number}</td>
+          <td class="px-3 py-2 text-gray-700">${s.full_name}</td>
+          <td class="px-3 py-2"><span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs font-medium">${s.selected_major}</span></td>
+          <td class="px-3 py-2 text-gray-500">${s.orientation_group || '-'}</td>
+          <td class="px-3 py-2 text-gray-600">${s.volunteer?.name || 'Unknown'}</td>
+          <td class="px-3 py-2 text-gray-500 text-xs">${new Date(s.created_at).toLocaleString()}</td>
+        </tr>
+      `).join('');
+
+      if ($.fn.DataTable.isDataTable('#studentsTable')) {
+        $('#studentsTable').DataTable().destroy();
+      }
+      window.studentsTableInst = $('#studentsTable').DataTable({
+        pageLength: 25,
+        order: [[5, 'desc']],
+        language: { search: '', searchPlaceholder: 'Search...' }
+      });
+    }
+
+    // ─── Volunteers ───
+    async function loadVolunteers() {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('role', 'volunteer')
+        .order('created_at', { ascending: false });
+
+      if (error) { console.error(error); return; }
+      volunteersData = data || [];
+      renderVolunteersTable();
+    }
+
+    function renderVolunteersTable() {
+      const tbody = document.getElementById('volunteersBody');
+      tbody.innerHTML = volunteersData.map(v => `
+        <tr class="hover:bg-gray-50">
+          <td class="px-3 py-2 font-medium text-gray-900">${v.name}</td>
+          <td class="px-3 py-2 text-gray-600 font-mono text-xs">${v.username}</td>
+          <td class="px-3 py-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${v.active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+              ${v.active ? 'Active' : 'Inactive'}
+            </span>
+          </td>
+          <td class="px-3 py-2 text-gray-500 text-xs">${new Date(v.created_at).toLocaleDateString()}</td>
+          <td class="px-3 py-2">
+            <button onclick="toggleVolunteer('${v.id}', ${v.active})" class="text-sm ${v.active ? 'text-red-600 hover:text-red-800' : 'text-green-600 hover:text-green-800'} font-medium transition">
+              ${v.active ? 'Deactivate' : 'Activate'}
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ─── Create Volunteer ───
+    document.getElementById('createVolForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      const originalText = btn.textContent;
+
+      const name = document.getElementById('vName').value.trim();
+      const username = document.getElementById('vUsername').value.trim();
+      const password = document.getElementById('vPassword').value;
+      const email = `${username}@studentreg.local`;
+
+      try {
+        btn.disabled = true;
+        btn.textContent = 'Creating...';
+
+        // Save admin session
+        const { data: { session } } = await supabase.auth.getSession();
+        const adminSession = {
+          access_token: session.access_token,
+          refresh_token: session.refresh_token
+        };
+
+        // Create auth user
+        const { data: authData, error: authError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { name, username } }
+        });
+
+        if (authError) throw authError;
+
+        // Restore admin session immediately
+        await supabase.auth.setSession(adminSession);
+
+        // Create profile
+        const { error: profileError } = await supabase.from('profiles').insert({
+          id: authData.user.id,
+          name,
+          username,
+          email,
+          role: 'volunteer',
+          active: true
+        });
+
+        if (profileError) throw profileError;
+
+        alert(`Volunteer "${name}" created successfully!\nUsername: ${username}`);
+        e.target.reset();
+        loadVolunteers();
+
+      } catch (err) {
+        alert('Error creating volunteer: ' + err.message);
+        // Try to restore session if lost
+        await supabase.auth.getSession();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    });
+
+    // ─── Toggle Volunteer Status ───
+    async function toggleVolunteer(id, currentStatus) {
+      if (!confirm(`Are you sure you want to ${currentStatus ? 'deactivate' : 'activate'} this volunteer?`)) return;
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({ active: !currentStatus })
+        .eq('id', id);
+
+      if (error) {
+        alert('Error: ' + error.message);
+      } else {
+        loadVolunteers();
+        loadStudents(); // Refresh in case RLS affects visible data
+      }
+    }
+
+    // ─── Statistics & Charts ───
+    function updateStats() {
+      document.getElementById('totalStudents').textContent = studentsData.length;
+
+      const today = new Date().toISOString().split('T')[0];
+      const todayCount = studentsData.filter(s => s.created_at.startsWith(today)).length;
+      document.getElementById('todayRegistrations').textContent = todayCount;
+
+      const activeVols = volunteersData.filter(v => v.active).length;
+      document.getElementById('activeVolunteers').textContent = activeVols;
+
+      const majors = [...new Set(studentsData.map(s => s.selected_major))];
+      document.getElementById('uniqueMajors').textContent = majors.length;
+
+      renderCharts();
+    }
+
+    function renderCharts() {
+      // Major distribution
+      const majorCounts = {};
+      studentsData.forEach(s => {
+        majorCounts[s.selected_major] = (majorCounts[s.selected_major] || 0) + 1;
+      });
+
+      const volCounts = {};
+      studentsData.forEach(s => {
+        const volName = s.volunteer?.name || 'Unknown';
+        volCounts[volName] = (volCounts[volName] || 0) + 1;
+      });
+
+      // Sort volunteers by count, take top 10
+      const sortedVols = Object.entries(volCounts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
+      // Major Chart
+      const majorCtx = document.getElementById('majorChart').getContext('2d');
+      if (majorChartInst) majorChartInst.destroy();
+      majorChartInst = new Chart(majorCtx, {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(majorCounts),
+          datasets: [{
+            data: Object.values(majorCounts),
+            backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4']
+          }]
+        },
+        options: { responsive: true, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } } }
+      });
+
+      // Volunteer Chart
+      const volCtx = document.getElementById('volunteerChart').getContext('2d');
+      if (volChartInst) volChartInst.destroy();
+      volChartInst = new Chart(volCtx, {
+        type: 'bar',
+        data: {
+          labels: sortedVols.map(v => v[0]),
+          datasets: [{
+            label: 'Registrations',
+            data: sortedVols.map(v => v[1]),
+            backgroundColor: '#3b82f6',
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } }, x: { ticks: { font: { size: 10 } } } }
+        }
+      });
+    }
+
+    // ─── Export ───
+    async function exportData() {
+      const exportRows = studentsData.map(s => ({
+        'University Number': s.university_number,
+        'Full Name': s.full_name,
+        'Orientation Group': s.orientation_group || '',
+        'Selected Major': s.selected_major,
+        'Volunteer Name': s.volunteer?.name || '',
+        'Volunteer Username': s.volunteer?.username || '',
+        'Registration Date': new Date(s.created_at).toLocaleString()
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
+
+      // Auto-size columns
+      const colWidths = Object.keys(exportRows[0] || {}).map(k => ({ wch: Math.max(k.length, 15) }));
+      ws['!cols'] = colWidths;
+
+      XLSX.writeFile(wb, `Registrations_${new Date().toISOString().slice(0,10)}.xlsx`);
+    }
+
+    // ─── Real-time ───
+    function setupRealtime() {
+      supabase
+        .channel('admin-dashboard')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => {
+          loadStudents();
+          updateStats();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
+          loadVolunteers();
+        })
+        .subscribe();
+    }
+
+    // ─── Tabs ───
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      document.getElementById(`tab-${tab}`).classList.add('active');
+      document.getElementById(`content-${tab}`).classList.add('active');
+    }
+
+    // ─── Search filter for students (custom, outside DataTables) ───
+    document.getElementById('searchInput')?.addEventListener('input', (e) => {
+      if (window.studentsTableInst) {
+        window.studentsTableInst.search(e.target.value).draw();
+      }
+    });
+  </script>
+</body>
+</html>
